@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101719">
+<title>AvatarS3 · Điều khiển</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101719;color:#edf4ef;font:15px/1.5 system-ui,sans-serif;--mint:#88efbc;--muted:#a8bcb9}
+main{max-width:900px;margin:auto;padding:22px}header,.row,.title{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{margin-bottom:24px}strong{font-size:23px;letter-spacing:-1px}em{color:var(--mint);font-style:normal}
+small,label,p,dt{color:var(--muted)}p{margin:6px 0 14px}h1,h2,dd{margin:0}h1{font-size:25px}h2{font-size:17px}small{font:12px monospace}
+section,details,#login{background:#192326;border:1px solid #314143;border-radius:18px;padding:20px}
+#login{max-width:415px;margin:12vh auto}#dashboard{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+[hidden]{display:none!important}.stack{display:grid;gap:14px;min-width:0}.row>*{flex:1;min-width:0}
+button,input,select{font:inherit;border:1px solid #415456;border-radius:10px;padding:10px;color:inherit;background:#29383b;min-height:44px}
+button,summary,select{cursor:pointer}input{background:#101719;width:100%;margin:5px 0 12px}button{font-weight:600;touch-action:manipulation}
+button:hover{border-color:#8dc3b0}button:active,.pressed{background:#5d8577}button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--mint);color:#102d27;border-color:transparent}#login button{width:100%}#stop{color:#ffaf98}
+#display{margin:16px auto;background:#090f11;display:grid;place-items:center;aspect-ratio:3/4;width:min(100%,300px);border-radius:8px;overflow:hidden}
+#display>*{grid-area:1/1}canvas{display:block;width:100%;max-height:100%;image-rendering:pixelated;touch-action:none}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-top:12px}
+#pad button{font-size:18px;touch-action:none;user-select:none;-webkit-user-select:none}#pad button:nth-child(-n+6){color:var(--mint)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:5px;margin-bottom:0}dd{text-align:right;font-variant-numeric:tabular-nums}
+summary{font-weight:600}details form{margin-top:14px}input[type=checkbox]{width:18px;min-height:0;height:18px;margin:0 8px 0 0;accent-color:var(--mint)}
+#note{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);max-width:94%;width:max-content;background:#ecffe9;color:#152924;padding:11px 16px;border-radius:10px;z-index:3}
+#err{overflow-wrap:anywhere;color:#ffaf98}#logout{font-size:13px}#quality{min-height:32px;font-size:13px;padding:6px}
+@media(max-width:680px){main{padding:12px;max-width:470px}#dashboard{grid-template-columns:1fr}#display{width:min(100%,230px);margin:10px auto}section,details{padding:14px}.stack{display:contents}#telemetry{order:5}
+#control h2{display:none}#pad{margin:0;gap:5px}#pad button{padding:4px;min-height:38px}header{margin-bottom:12px}#login{margin-top:8vh}}
+</style>
+<main>
+<header><strong>Avatar<em>S3</em></strong><small>N16R8 · v0.1</small><button id="logout" hidden>Thoát web</button></header>
+<form id="login">
+<h1>Kết nối với bo mạch</h1>
+<p>Nhấn BOOT khi bo đang chạy để xem mã quản lý trên cổng nối tiếp 115200 baud.</p>
+<label>Mã quản lý<input required id="password" type="password" autocomplete="current-password" spellcheck="false"></label>
+<button class="primary">Kết nối</button>
+<p>Chỉ dùng trên Wi-Fi tin cậy. Trang điều khiển dùng HTTP.</p>
+</form>
+<div id="dashboard" hidden>
+<div class="stack">
+<section><div class="title"><h2 id="state">Đang kết nối</h2>
+<select id="quality" aria-label="Tốc độ xem"><option value="0">Tắt hình</option><option value="900">1 FPS</option><option value="220" selected>4 FPS</option><option value="80">8 FPS</option></select></div>
+<div id="display"><canvas id="screen" width="240" height="320"></canvas><small id="placeholder">Đang chờ hình</small></div>
+<div class="row"><button id="start" class="primary">Chạy</button><button id="stop">Dừng</button><button id="restart">Chạy lại</button></div>
+<div id="err"></div>
+</section>
+<section id="telemetry"><h2>Thiết bị</h2><dl><dt>IP mạng nhà</dt><dd id="ip">—</dd><dt>Tín hiệu</dt><dd id="signal">—</dd><dt>PSRAM trống</dt><dd id="ram">—</dd><dt>Thời gian bật</dt><dd id="time">—</dd></dl></section>
+</div>
+<div class="stack">
+<section id="control"><h2>Bàn phím</h2>
+<form id="ime" hidden><label>Nội dung thay thế<input id="entry" maxlength="255" autocomplete="off"></label><button>Gửi vào game</button></form>
+<div id="pad"></div></section>
+<details id="wifi"><summary>Wi-Fi 2,4 GHz</summary><form id="station">
+<label>Tên mạng<input id="ssid" maxlength="32" required></label>
+<label>Mật khẩu<input type="password" id="pass" maxlength="63" autocomplete="off"></label>
+<button>Kết nối Wi-Fi</button></form></details>
+<details id="install"><summary id="jarLabel">Tệp game</summary>
+<form id="upload"><p>Dừng game trước khi tải. Chỉ dùng JAR tin cậy, tối đa 4 MiB. Mỗi bản có dữ liệu lưu riêng.</p>
+<input type="file" id="file" accept=".jar" required><button id="send">Cài JAR</button></form></details>
+<label><input type="checkbox" id="auto">Tự chạy khi bật nguồn và có Wi-Fi</label>
+<p>Đóng trang hoặc tắt hình vẫn giữ game đang chạy trên bo.</p>
+</div>
+</div>
+<div id="note" role="status" hidden></div>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), canvas=$('screen'), ctx=canvas.getContext('2d');
+let key='', state={}, tag='', busyUpload=false, toastTimer, loginVersion=0;
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+function note(text){
+  $('note').textContent=text; $('note').hidden=false;
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>$('note').hidden=true,4500);
+}
+function logout(){
+  key=''; loginVersion++; state={}; tag=''; $('entry').value=''; $('pass').value='';
+  $('dashboard').hidden=$('logout').hidden=true; $('login').hidden=false;
+  ctx.clearRect(0,0,canvas.width,canvas.height); $('placeholder').hidden=false;
+}
+async function request(url,options={}){
+  const version=loginVersion;
+  const response=await fetch(url,{cache:'no-store',...options,headers:{'X-Admin':key,...options.headers}});
+  if(version!==loginVersion) throw Error('Phiên đã đóng.');
+  if(!response.ok){
+    if(response.status===401) logout();
+    throw Error(await response.text() || 'Thiết bị không phản hồi.');
+  }
+  return response;
+}
+const cmd=(op,fields={})=>request('/cmd',{method:'POST',body:JSON.stringify({op,...fields})});
+function show(s){
+  if(state.session!==s.session || !s.ime) $('entry').value='';
+  state=s;
+  $('state').textContent=s.stopping?'Đang dừng':s.busy?'Đang chạy':s.waiting?'Chờ Wi-Fi':s.jar?'Đã dừng':'Chưa có JAR';
+  $('err').textContent=s.storage?s.message:'Không gắn được vùng flash. Kiểm tra nhật ký khởi động.';
+  $('ip').textContent=s.ip||'Chưa kết nối'; $('signal').textContent=s.ip?s.rssi+' dBm':'—';
+  $('ram').textContent=(s.ram/1048576).toFixed(2)+' MiB';
+  $('time').textContent=Math.floor(s.uptime/3600)+' giờ '+Math.floor(s.uptime%3600/60)+' phút';
+  $('auto').checked=s.auto; $('start').disabled=!s.jar||s.busy||s.stopping;
+  $('stop').disabled=!(s.busy||s.waiting||s.stopping); $('restart').disabled=!s.jar||s.stopping;
+  $('send').disabled=s.busy||!s.storage||busyUpload; $('ime').hidden=!s.ime;
+  $('entry').type=s.secret?'password':'text';
+  $('jarLabel').textContent=s.jar?'Thay tệp JAR':'Cài tệp JAR';
+  if(!s.busy){tag='';ctx.clearRect(0,0,canvas.width,canvas.height);$('placeholder').hidden=false}
+}
+async function poll(version){
+  while(version===loginVersion){
+    await pause(1600);
+    if(version!==loginVersion) break;
+    if(!busyUpload&&!document.hidden){
+      try{show(await (await request('/status')).json())}
+      catch(e){$('state').textContent='Mất kết nối'}
+    }
+  }
+}
+function draw(bytes,w,h){
+  if(!w||!h||w*h*2!==bytes.byteLength||w>320||h>320) throw Error('Khung hình lỗi');
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  const src=new DataView(bytes), image=ctx.createImageData(w,h), d=image.data;
+  for(let i=0;i<w*h;i++){
+    const p=src.getUint16(2*i,true);
+    d[4*i]=(p>>11)*255/31; d[4*i+1]=((p>>5)&63)*255/63; d[4*i+2]=(p&31)*255/31; d[4*i+3]=255;
+  }
+  ctx.putImageData(image,0,0); $('placeholder').hidden=true;
+}
+async function frames(version){
+  while(version===loginVersion){
+    const delay=Number($('quality').value);
+    if(!document.hidden&&state.busy&&delay&&!busyUpload){
+      try{
+        const r=await request('/frame',{headers:{'X-Frame':tag}});
+        if(r.status===200){
+          const bytes=await r.arrayBuffer();
+          if(version!==loginVersion) break;
+          if(!state.busy) continue;
+          draw(bytes,...r.headers.get('X-Size').split('x').map(Number)); tag=r.headers.get('X-Frame');
+        }
+      }catch(e){await pause(800)}
+    }
+    await pause(delay||500);
+  }
+}
+$('login').onsubmit=async e=>{
+  e.preventDefault(); key=$('password').value.trim(); $('password').value=''; loginVersion++;
+  try{
+    show(await (await request('/status')).json());
+    $('login').hidden=true; $('dashboard').hidden=$('logout').hidden=false;
+    $('wifi').open=!state.ip; $('install').open=!state.jar;
+    poll(loginVersion); frames(loginVersion);
+  }catch(e){note(e.message)}
+};
+$('logout').onclick=logout;
+for(const op of ['start','stop','restart']) $(op).onclick=async()=>{
+  try{await cmd(op);show(await (await request('/status')).json())}catch(e){note(e.message)}
+};
+$('auto').onchange=()=>cmd('auto',{enabled:$('auto').checked}).catch(e=>note(e.message));
+$('station').onsubmit=async e=>{
+  e.preventDefault();
+  try{await cmd('wifi',{ssid:$('ssid').value,pass:$('pass').value}); $('pass').value=''; note('Đang kết nối. Kiểm tra IP mạng nhà.')}catch(e){note(e.message)}
+};
+$('upload').onsubmit=async e=>{
+  e.preventDefault(); const file=$('file').files[0];
+  if(!file||file.size>4194304||!file.size)return note('Chọn JAR tối đa 4 MiB.');
+  busyUpload=true; $('send').disabled=true; $('send').textContent='Đang ghi…';
+  try{await request('/jar',{method:'POST',body:file}); note('Đã cài game. Nhấn Chạy để mở.');$('upload').reset()}
+  catch(e){note(e.message)}finally{busyUpload=false;$('send').textContent='Cài JAR'}
+};
+$('ime').onsubmit=async e=>{
+  e.preventDefault();const text=$('entry').value;$('entry').value='';
+  try{await cmd('text',{text,session:state.session})}catch(e){note(e.message)}
+};
+let chain=Promise.resolve();
+function input(op,data){
+  if(!state.busy||state.stopping)return;
+  const version=loginVersion;
+  chain=chain.then(()=>version===loginVersion&&cmd(op,data)).catch(e=>note(e.message));
+}
+const keys=[['Trái',-6],['↑',-1],['Phải',-7],['←',-3],['OK',-5],['→',-4],['*',42],['↓',-2],['#',35],
+  ...Array.from('1234567890',c=>[c,c.charCodeAt(0)])];
+for(const [name,code] of keys){
+  const b=document.createElement('button'); b.textContent=name;$('pad').append(b);
+  if(name==='0')b.style.gridColumn='2';
+  b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);b.classList.add('pressed');input('key',{code,down:true})};
+  b.onlostpointercapture=()=>{b.classList.remove('pressed');input('key',{code,down:false})};
+  b.onclick=e=>{if(!e.detail){input('key',{code,down:true});input('key',{code,down:false})}};
+}
+// A lost browser must never leave a key held. Renew only a current press.
+setInterval(()=>{
+  if(!document.hidden && document.querySelector('#pad .pressed')) input('hold',{});
+},700);
+let lastMove=0;
+function touch(e,kind){
+  const r=canvas.getBoundingClientRect();
+  const pos=(v,max)=>Math.max(0,Math.min(max-1,Math.floor(v*max)));
+  input('touch',{kind,x:pos((e.clientX-r.left)/r.width,canvas.width),y:pos((e.clientY-r.top)/r.height,canvas.height)});
+}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);touch(e,'down')};
+canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)&&Date.now()-lastMove>100){lastMove=Date.now();touch(e,'move')}};
+canvas.onpointerup=e=>touch(e,'up');
+canvas.onpointercancel=()=>input('release',{});
+window.onblur=()=>{
+  document.querySelectorAll('#pad .pressed').forEach(b=>b.classList.remove('pressed'));
+  input('release',{});
+};
+</script>
+</html>

@@ -42,7 +42,7 @@ static const char *TAG = "j2me";
 #define J2ME_HEAP_MAX     (4u * 1024u * 1024u)
 #define J2ME_HEAP_MIN     (768u * 1024u)
 #define J2ME_JAR_MAX      (4u * 1024u * 1024u)
-#define J2ME_TASK_STACK   (64 * 1024)                 // PSRAM; long chuoi goi Java<->native
+#define J2ME_TASK_STACK   (64 * 1024)                 // long chuoi goi Java<->native
 // Muc 1: o muc IDLE task VM chia luot voi IDLE0 (hook idle cho toi tick sau) nen chi duoc ~50%
 // CPU, game ~2 khung/s. IDLE/watchdog van chay nho vTaskDelay(1) moi J2ME_YIELD_MS trong
 // input_poll. The nho cung muc 1 (chia luot), player 5, Wi-Fi va LVGL (4, core 1) uu tien hon.
@@ -2034,8 +2034,41 @@ static void vm_task(void *arg)
     j2me_net_stop();
     s_done = true;
     s_busy = false;
-    vTaskDeleteWithCaps(NULL);   // stack PSRAM: task chi ghi the nho (FAT/SDMMC), khong ghi flash
+#ifndef J2ME_INTERNAL_FLASH
+    vTaskDeleteWithCaps(NULL);
+#endif
 }
+
+#ifdef J2ME_INTERNAL_FLASH
+// AvatarS3 mounts flash FAT at the SD VFS prefix. RMS and JAR I/O may disable
+// cache, so reserve an internal stack before Wi-Fi fragments the heap. Only
+// the UI task requests launches. Reuse the worker across start/stop cycles.
+static void flash_worker(void *arg)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        vm_task(NULL);
+    }
+}
+
+static BaseType_t launch_vm(void)
+{
+    static StackType_t stack[J2ME_TASK_STACK / sizeof(StackType_t)] __attribute__((aligned(16)));
+    static StaticTask_t tcb;
+    static TaskHandle_t worker;
+    if (!worker) {
+        worker = xTaskCreateStaticPinnedToCore(flash_worker, "j2me_vm", sizeof(stack), NULL,
+                                                J2ME_TASK_PRIO, stack, &tcb, J2ME_TASK_CORE);
+    }
+    return worker ? xTaskNotifyGive(worker) : pdFAIL;
+}
+#else
+static BaseType_t launch_vm(void)
+{
+    return xTaskCreatePinnedToCoreWithCaps(vm_task, "j2me_vm", J2ME_TASK_STACK, NULL, J2ME_TASK_PRIO,
+                                            NULL, J2ME_TASK_CORE, MALLOC_CAP_SPIRAM);
+}
+#endif
 
 // ---------------------------------------------------------------- API (LVGL)
 
@@ -2072,8 +2105,7 @@ esp_err_t j2me_vm_start(const char *jar_path, uint32_t game_id, int area_w, int 
     s_done = false;
     j2me_keys_reset();
     s_busy = true;
-    if (xTaskCreatePinnedToCoreWithCaps(vm_task, "j2me_vm", J2ME_TASK_STACK, NULL, J2ME_TASK_PRIO,
-                                        NULL, J2ME_TASK_CORE, MALLOC_CAP_SPIRAM) != pdPASS) {
+    if (launch_vm() != pdPASS) {
         s_busy = false;
         xSemaphoreTake(s_mtx, portMAX_DELAY);
         s_st.ui_attached = false;
